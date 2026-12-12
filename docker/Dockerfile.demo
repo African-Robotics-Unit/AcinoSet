@@ -1,0 +1,52 @@
+# AcinoSet (IROS 2022 "Improving 3D Markerless Pose Estimation of Animals in the Wild
+# using Low-Cost Cameras") -- headless replication image.
+#
+# Runs the paper's Full Trajectory Estimation (FTE) for the bundled 2-camera human
+# sequence: src/build.py builds the pyomo skeleton model from skeletons/new_human.pickle,
+# loads the DeepLabCut 2D keypoints (data/*.h5) and the SBA-refined camera scene
+# (data/4_cam_scene_static_sba.json), solves it with IPOPT (MUMPS, CPU only) and the
+# demo then checks the trajectory (reprojection error vs. DLC keypoints, and distance to
+# the trajectory shipped in data/results/traj_results.pickle).
+#
+# The upstream Dockerfile is kept untouched (it builds from unpinned continuumio/miniconda3
+# with the Anaconda "defaults" channel); this image uses conda-forge only, pinned to 2022.
+#
+# Build (from the repository root):
+#   docker build --progress=plain -f docker/Dockerfile.demo -t osrr/african-robotics-unit__acinoset:demo .
+# Run the demo (~ a few minutes, prints "[demo] RESULT: PASS|FAIL"):
+#   docker run --rm --name osrr_acinoset osrr/african-robotics-unit__acinoset:demo
+# Copy results out:
+#   docker run --rm --name osrr_acinoset -v $PWD/out:/out osrr/african-robotics-unit__acinoset:demo
+# Shell:
+#   docker run --rm -it --name osrr_acinoset osrr/african-robotics-unit__acinoset:demo bash
+FROM condaforge/mambaforge:4.12.0-0
+
+SHELL ["/bin/bash", "-c"]
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0 libxkbcommon0 libdbus-1-3 libfontconfig1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Environment equivalent of conda_envs/acinoset.yml (python 3.7.9), versions pinned to mid-2022.
+RUN mamba create -y -n acinoset -c conda-forge --override-channels \
+        python=3.7.12 pip tqdm "ipopt=3.14.*" "numpy=1.21.*" "scipy=1.7.*" "sympy=1.10.*" \
+        "opencv=4.5.*" "pandas=1.3.*" pytables pyopengl "matplotlib=3.5.*" "pyqt=5.12.*" \
+        "pyqtgraph=0.11.0" "pyomo=6.4.*" pyyaml \
+    && /opt/conda/envs/acinoset/bin/pip install --no-cache-dir nptyping==0.3.1 \
+    && conda clean -afy
+
+ENV PATH=/opt/conda/envs/acinoset/bin:$PATH \
+    QT_QPA_PLATFORM=offscreen \
+    MPLBACKEND=Agg \
+    PYTHONUNBUFFERED=1
+
+# src/build.py hard-codes the IPOPT executable path of the authors' machine.
+RUN mkdir -p /opt/anaconda3/pkgs/ipopt-3.12.13-hfed70e2_1/bin \
+    && ln -s /opt/conda/envs/acinoset/bin/ipopt /opt/anaconda3/pkgs/ipopt-3.12.13-hfed70e2_1/bin/ipopt \
+    && ipopt --version | head -1
+
+COPY . /AcinoSet
+WORKDIR /AcinoSet
+RUN chmod +x docker/demo/run_demo.sh
+
+CMD ["/AcinoSet/docker/demo/run_demo.sh"]
